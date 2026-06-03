@@ -1,0 +1,83 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: support-postgres
+    environment:
+      POSTGRES_DB: customer_support_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: admin123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d customer_support_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    image: mongo:7
+    container_name: support-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  spring-backend:
+    build: ./backend
+    container_name: support-spring-backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/customer_support_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: admin123
+      SERVER_PORT: 8081
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  node-mongo-service:
+    build: ./node-mongo-service
+    container_name: support-node-mongo
+    environment:
+      PORT: 8090
+      MONGO_URI: mongodb://mongodb:27017/customer_support_nosql
+      CORS_ORIGIN: http://localhost:5173,http://localhost:8000
+    ports:
+      - "8090:8090"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  fastapi-gateway:
+    build: ./fastapi-gateway
+    container_name: support-fastapi-gateway
+    environment:
+      SPRING_URL: http://spring-backend:8081
+      NODE_URL: http://node-mongo-service:8090
+      CORS_ORIGIN: http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      - spring-backend
+      - node-mongo-service
+
+  frontend:
+    build:
+      context: ./frontend/frontend
+    container_name: support-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - fastapi-gateway
+
+volumes:
+  postgres-data:
+  mongo-data:
